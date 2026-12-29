@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VRChat年賀状メーカー 2027</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Yuji+Syuku&family=Zen+Maru+Gothic:wght@500;900&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:#eef0f7;--panel:#fff;--ink:#222447;--line:#c9cce0;--accent:#c4283c}
+@media(prefers-color-scheme:dark){:root{--bg:#15172b;--panel:#20233f;--ink:#eceefa;--line:#474b70;--accent:#e4586a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Zen Maru Gothic",sans-serif;padding:16px}
+h1{font-family:"Yuji Syuku",serif;font-weight:400;margin:0 auto 16px;max-width:1040px}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;max-width:1040px;margin:auto}
+section{background:var(--panel);padding:16px;border-radius:6px}
+fieldset{border:0;padding:0;margin:0 0 16px}
+legend,label{font-weight:900;display:block;margin-bottom:6px}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;padding:8px 14px;border:2px solid var(--line);background:var(--panel);color:var(--ink);border-radius:4px;cursor:pointer}
+button[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 -4px var(--accent)}
+input,textarea{font:inherit;width:100%;padding:8px;margin-bottom:12px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:4px}
+#save{width:100%;background:var(--accent);border-color:var(--accent);color:#fff;font-weight:900}
+canvas{display:block;max-width:100%;max-height:85vh;margin:auto;touch-action:none;cursor:grab;box-shadow:0 6px 24px #0004}
+.preview{position:sticky;top:12px;align-self:start}
+@media(max-width:760px){main{grid-template-columns:minmax(0,1fr)}.preview{position:static;order:-1}}
+</style>
+</head>
+<body>
+<h1>VRChat年賀状メーカー</h1>
+<main>
+<section>
+<fieldset><legend>デザイン</legend><div class="row" id="designs"></div></fieldset>
+<fieldset><legend>向き</legend><div class="row" id="dirs"></div></fieldset>
+<label for="photo">写真（VRChatの写真は「ピクチャ」内のVRChatフォルダー）</label>
+<input type="file" id="photo" accept="image/*">
+<label for="zoom">写真の大きさ（位置はプレビューをドラッグ）</label>
+<input type="range" id="zoom" min="1" max="3" step="0.01" value="1">
+<label for="title">賀詞</label>
+<input id="title" value="謹賀新年">
+<label for="msg">メッセージ（4行まで）</label>
+<textarea id="msg" rows="4">あけましておめでとうございます
+今年もVRで一緒に遊んでください！</textarea>
+<label for="name">名前（VRChatのユーザー名など）</label>
+<input id="name" placeholder="例：Hitsuji_VR">
+<label for="date">日付</label>
+<input id="date" value="2027年 元旦">
+<button id="save">画像を保存（PNG）</button>
+<p id="status" role="status"></p>
+</section>
+<section class="preview"><canvas id="c" aria-label="年賀状のプレビュー"></canvas></section>
+</main>
+<script>
+const $=id=>document.getElementById(id), c=$("c"), x=c.getContext("2d");
+const serif='"Yuji Syuku",serif', round='"Zen Maru Gothic",sans-serif';
+// bg:背景 fg:文字 ac:賀詞 deco:飾り
+const designs=[
+ {n:"紅白",bg:"#c4283c",fg:"#fff",ac:"#ffe9a8",f:serif,deco:"sun"},
+ {n:"和紙",bg:"#f7f4ea",fg:"#27283a",ac:"#b3202f",f:serif,deco:"wave"},
+ {n:"初夜空",bg:"#141a45",fg:"#eef1ff",ac:"#ffd66b",f:serif,deco:"star"},
+ {n:"サイバー",bg:"#1b0f33",fg:"#e8fbff",ac:"#45f0ff",f:round,deco:"grid"},
+ {n:"ゆめかわ",bg:"#ffd9e8",fg:"#5a3566",ac:"#e0488b",f:round,deco:"dot"},
+ {n:"写真いっぱい",bg:"#333a55",fg:"#fff",ac:"#fff",f:serif,deco:"full"}
+];
+let d=designs[0], wide=false, img=null, ox=0, oy=0, box;
+
+function choices(parent,labels,pick){
+ labels.forEach((t,i)=>{
+  const b=document.createElement("button");
+  b.textContent=t; b.setAttribute("aria-pressed",i==0);
+  b.onclick=()=>{[...parent.children].forEach(e=>e.setAttribute("aria-pressed",e==b));pick(i);draw()};
+  parent.append(b);
+ });
+}
+choices($("designs"),designs.map(v=>v.n),i=>d=designs[i]);
+choices($("dirs"),["縦","横"],i=>{wide=i==1;ox=oy=0});
+
+function circle(px,py,r,color){x.fillStyle=color;x.beginPath();x.arc(px,py,r,0,7);x.fill()}
+function decorate(W,H){
+ x.save();
+ if(d.deco=="sun"){x.globalAlpha=.12;x.fillStyle="#fff";
+  for(let i=0;i<24;i+=2){x.beginPath();x.moveTo(W/2,H/2);x.arc(W/2,H/2,W+H,i*Math.PI/12,(i+1)*Math.PI/12);x.fill()}}
+ if(d.deco=="wave"){x.strokeStyle="#2c4a86";x.lineWidth=3;x.globalAlpha=.35;
+  for(let row=0;row<4;row++)for(let px=(row%2)*50;px<=W+50;px+=100)for(let r=50;r>10;r-=13){
+   x.beginPath();x.arc(px,H-90+row*30,r,Math.PI,0);x.stroke()}}
+ if(d.deco=="star"||d.deco=="dot"){
+  for(let i=0;i<110;i++)circle((i*397)%W,(i*631)%H,d.deco=="dot"?8+i%3*5:1.5+i%4,d.deco=="dot"?"#fff":"#ffe9a8")}
+ if(d.deco=="grid"){x.strokeStyle="#ff4fd8";x.globalAlpha=.4;x.lineWidth=2;x.beginPath();
+  for(let p=0;p<=W;p+=60){x.moveTo(p,0);x.lineTo(p,H)}
+  for(let p=0;p<=H;p+=60){x.moveTo(0,p);x.lineTo(W,p)}x.stroke()}
+ x.restore();
+}
+function sheep(px,py){
+ [[-30,0],[-12,-22],[16,-22],[32,0],[14,18],[-14,18],[0,0]].forEach(p=>circle(px+p[0],py+p[1],27,"#fffaf0"));
+ x.strokeStyle="#b98a45";x.lineWidth=8;
+ [-1,1].forEach(s=>{x.beginPath();x.arc(px+s*24,py-4,12,0,7);x.stroke()});
+ circle(px,py+4,24,"#f1cfae");
+ circle(px-9,py,3.5,"#333");circle(px+9,py,3.5,"#333");
+}
+function photo(){
+ const [bx,by,bw,bh]=box;
+ x.save();x.beginPath();x.rect(bx,by,bw,bh);x.clip();
+ if(img){
+  const s=Math.max(bw/img.width,bh/img.height)*$("zoom").value;
+  const w=img.width*s,h=img.height*s;
+  // 枠に余白が出ない範囲に移動を制限
+  const mx=(w-bw)/2,my=(h-bh)/2;
+  ox=Math.max(-mx,Math.min(mx,ox));oy=Math.max(-my,Math.min(my,oy));
+  x.drawImage(img,bx-mx+ox,by-my+oy,w,h);
+ }else{
+  x.fillStyle="#8a8fa8";x.fillRect(bx,by,bw,bh);
+  x.fillStyle="#fff";x.font="900 36px "+round;x.textAlign="center";
+  x.fillText("写真を選んでください",bx+bw/2,by+bh/2);
+ }
+ x.restore();
+}
+// 幅に収まらない行は文字を縮める
+function text(t,px,py,size,font,color,max){
+ x.font=`${size}px ${font}`;
+ const w=x.measureText(t).width;
+ if(w>max)x.font=`${size*max/w}px ${font}`;
+ x.fillStyle=color;x.textAlign="center";x.fillText(t,px,py);
+}
+function draw(){
+ const W=wide?1480:1000,H=wide?1000:1480,full=d.deco=="full";
+ if(c.width!=W||c.height!=H){c.width=W;c.height=H}
+ x.fillStyle=d.bg;x.fillRect(0,0,W,H);
+ decorate(W,H);
+ box=full?[0,0,W,H]:wide?[50,50,820,900]:[60,250,880,780];
+ photo();
+ if(!full){x.strokeStyle=d.ac;x.lineWidth=8;x.strokeRect(...box)}
+ else{const g=x.createLinearGradient(0,H*.45,0,H);g.addColorStop(0,"#0000");g.addColorStop(1,"#000c");
+  x.fillStyle=g;x.fillRect(0,0,W,H)}
+ const tx=wide&&!full?1175:W/2, max=wide&&!full?530:880;
+ x.save();
+ if(full){x.shadowColor="#000b";x.shadowBlur=14}
+ text($("title").value,tx,wide&&!full?220:170,wide&&!full?130:150,d.f,d.ac,max);
+ const top=wide?(full?660:400):1130;
+ $("msg").value.split("\n").slice(0,4).forEach((l,i)=>text(l,tx,top+i*58,40,round,d.fg,max));
+ text($("date").value,tx,H-110,36,d.f,d.fg,max*.6);
+ text($("name").value,tx,H-55,44,round,d.fg,max*.6);
+ x.restore();
+ sheep(W-90,H-90);
+}
+["title","msg","name","date","zoom"].forEach(id=>$(id).oninput=draw);
+$("photo").onchange=e=>{
+ const file=e.target.files[0];if(!file)return;
+ const url=URL.createObjectURL(file),im=new Image();
+ im.onload=()=>{img=im;ox=oy=0;$("zoom").value=1;$("status").textContent="";URL.revokeObjectURL(url);draw()};
+ im.onerror=()=>$("status").textContent="この画像は読み込めません。PNGかJPEGを選んでください。";
+ im.src=url;
+};
+let last=null;
+c.onpointerdown=e=>{last=e;c.setPointerCapture(e.pointerId)};
+c.onpointerup=c.onpointercancel=()=>last=null;
+c.onpointermove=e=>{
+ if(!last)return;
+ const r=c.width/c.getBoundingClientRect().width;
+ ox+=(e.clientX-last.clientX)*r;oy+=(e.clientY-last.clientY)*r;last=e;draw();
+};
+$("save").onclick=()=>c.toBlob(b=>{
+ const a=document.createElement("a");
+ a.href=URL.createObjectURL(b);a.download="vrchat_nengajo_2027.png";a.click();
+ setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+ $("status").textContent="画像を保存しました。ダウンロードフォルダーを確認してください。";
+},"image/png");
+draw();
+// Webフォントは使う文字ごとに読み込まれるので、読み込み完了のたびに描き直す
+document.fonts.addEventListener("loadingdone",draw);
+[serif,round].forEach(f=>document.fonts.load("40px "+f,"謹賀新年あけまして").then(draw).catch(()=>{}));
+</script>
+</body>
+</html>
